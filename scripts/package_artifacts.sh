@@ -21,12 +21,13 @@ IMAGE_PATH="$OUT_DIR/arch/arm64/boot/Image"
 [ -f "$IMAGE_PATH" ] || die "Kernel Image not found at $IMAGE_PATH"
 
 KREL="$(cat "$WORK_DIR/kernel_release.txt")"
+KREL_SHORT="$(printf '%s' "$KREL" | sed -E 's/-g[0-9a-f]{7,}$//')"
 SUKISU_VER="$(cat "$WORK_DIR/sukisu_version.txt")"
 SUSFS_VER="$(cat "$WORK_DIR/susfs_version.txt")"
 BBG_VER="$(cat "$WORK_DIR/bbg_version.txt")"
 REKERNEL_VER="$(cat "$WORK_DIR/rekernel_version.txt")"
 BUILD_DATE="$(date -u +%Y%m%d-%H%M)"
-RELEASE_TAG="shiba-${KREL%%-g*}-${BUILD_DATE}"
+RELEASE_TAG="shiba-${KREL_SHORT}-${BUILD_DATE}"
 
 # ------------------------------------------------------------------------------
 # 1. Fetch SukiSU_patch (provides AnyKernel3 template and fallback patch_linux)
@@ -94,7 +95,7 @@ build_shiba_boot_img() {
 NOKPM_BOOT_IMG=""
 if [ "$ENABLE_KPM" = "true" ]; then
   log "Building pre-KPM fallback boot image (for kCFI A/B diagnostics)"
-  NOKPM_BOOT_IMG="$DIST_DIR/boot-shiba-${KREL%%-g*}-nokpm.img"
+  NOKPM_BOOT_IMG="$DIST_DIR/boot-shiba-${KREL_SHORT}-nokpm.img"
   build_shiba_boot_img "$IMAGE_PATH" "$WORK_DIR/Image.nokpm.lz4" "$NOKPM_BOOT_IMG"
 fi
 
@@ -131,7 +132,7 @@ fi
 # ------------------------------------------------------------------------------
 log "Compressing final Image to LZ4-legacy and building 64 MiB boot.img"
 cp -f "$IMAGE_PATH" "$DIST_DIR/Image"
-BOOT_IMG="$DIST_DIR/boot-shiba-${KREL%%-g*}.img"
+BOOT_IMG="$DIST_DIR/boot-shiba-${KREL_SHORT}.img"
 build_shiba_boot_img "$DIST_DIR/Image" "$DIST_DIR/Image.lz4" "$BOOT_IMG"
 
 # ------------------------------------------------------------------------------
@@ -145,7 +146,7 @@ cp -f "$DIST_DIR/Image.lz4" "$AK3_DIR/Image.lz4"
 
 sed -i "s#^kernel\.string=.*#kernel.string=Pixel 8 (shiba) GKI ${KREL} - SukiSU Nova + SUSFS#" "$AK3_DIR/anykernel.sh"
 
-AK3_ZIP="$DIST_DIR/AnyKernel3-shiba-${KREL%%-g*}.zip"
+AK3_ZIP="$DIST_DIR/AnyKernel3-shiba-${KREL_SHORT}.zip"
 (
   cd "$AK3_DIR"
   zip -r9 "$AK3_ZIP" . -x ".git*" "README.md"
@@ -180,6 +181,7 @@ baseband_guard=${BBG_VER}
 rekernel=${REKERNEL_VER}
 bbr=${ENABLE_BBR}
 lto=${LTO_MODE}
+build_identity=${KBUILD_BUILD_USER:-build-user}@${KBUILD_BUILD_HOST:-build-host}
 build_utc=${BUILD_DATE}
 EOF
 

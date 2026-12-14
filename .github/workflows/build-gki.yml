@@ -41,14 +41,11 @@ on:
         required: true
         default: true
         type: boolean
-      lto_mode:
-        description: "Clang LTO mode (none = matches stock Pixel 8 GKI LTO_NONE; thin breaks prebuilt module ABI)"
-        required: true
-        default: "none"
-        type: choice
-        options:
-          - none
-          - thin
+      custom_suffix:
+        description: "Optional suffix after -android14-11- (e.g. Shiba); blank = official -g<sha>"
+        required: false
+        default: ""
+        type: string
       dry_run:
         description: "Dry run only (apply patches + verify .config, skip full compile)"
         required: false
@@ -88,7 +85,10 @@ jobs:
       ENABLE_BBG: ${{ inputs.enable_bbg }}
       ENABLE_REKERNEL: ${{ inputs.enable_rekernel }}
       ENABLE_BBR: ${{ inputs.enable_bbr }}
-      LTO_MODE: ${{ inputs.lto_mode }}
+      LTO_MODE: none
+      CUSTOM_SUFFIX: ${{ inputs.custom_suffix }}
+      KBUILD_BUILD_USER: build-user
+      KBUILD_BUILD_HOST: build-host
       DRY_RUN: ${{ inputs.dry_run }}
       CCACHE_DIR: ${{ github.workspace }}/.ccache
       CCACHE_SLOPPINESS: time_macros
@@ -98,24 +98,22 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Free disk space
+      - name: Free disk space (fast)
         if: env.DRY_RUN != 'true'
-        uses: jlumbroso/free-disk-space@v1.3.1
-        with:
-          tool-cache: true
-          android: true
-          dotnet: true
-          haskell: true
-          large-packages: true
-          docker-images: true
-          swap-storage: false
+        run: |
+          df -h /
+          avail_gb=$(df -BG --output=avail / | tail -n1 | tr -dc '0-9')
+          if [ "${avail_gb:-0}" -lt 25 ]; then
+            sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL || true
+          fi
+          df -h /
 
       - name: Configure swap space
         if: env.DRY_RUN != 'true'
         run: |
           total_swap_mb=$(free -m | awk '/^Swap:/ {print $2}')
-          if [ "${total_swap_mb:-0}" -lt 8192 ]; then
-            sudo fallocate -l 8G /mnt/build-swap
+          if [ "${total_swap_mb:-0}" -lt 4096 ]; then
+            sudo fallocate -l 4G /mnt/build-swap
             sudo chmod 600 /mnt/build-swap
             sudo mkswap /mnt/build-swap
             sudo swapon /mnt/build-swap
@@ -182,6 +180,8 @@ jobs:
             LLVM=1 \
             LLVM_IAS=1 \
             LOCALVERSION="" \
+            KBUILD_BUILD_USER="$KBUILD_BUILD_USER" \
+            KBUILD_BUILD_HOST="$KBUILD_BUILD_HOST" \
             CC="ccache clang" \
             CROSS_COMPILE=aarch64-linux-gnu- \
             KCFLAGS="-D__ANDROID_COMMON_KERNEL__" \

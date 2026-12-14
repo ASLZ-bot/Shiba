@@ -8,9 +8,9 @@
 - **SUSFS**（`simonpunk/susfs4ksu` `gki-android14-6.1`，自动隐藏挂载、路径、符号、`uname`、maps、priority UID 等）
 - **Baseband-guard（BBG）**（`vc-teahouse/Baseband-guard` LSM，拦截对基带与关键分区的未授权写入）
 - **Re-Kernel**（`Sakion-Team/Re-Kernel`，配合 NoActive / Scene 等墓碑方案压后台省电控温）
-- **TCP BBR + FQ**（默认开启 BBR，配合原厂已开启的 `iptables` TPROXY 支持本机透明代理）
-- **干净版本号**：移除 `-dirty` / `+` 后缀，对齐官方 `6.1.xxx-android14-11-g<sha>` 格式
-- **配套调优模块**（`shiba-zram-bbr-module.zip`）：开机无损切换 ZRAM 为 `lz4`（可在 `/data/adb/shiba-tuning.conf` 中改为 `zstd`）并确保 BBR + FQ 生效
+- **TCP BBR + FQ**：默认启用 `bbr` 拥塞控制与原生 `fq` 队列（`CONFIG_NET_SCH_DEFAULT=y` + `CONFIG_DEFAULT_FQ=y`），配合原厂已开启的 `iptables` TPROXY 支持本机透明代理
+- **隐蔽版本与构建标识**：固定 `build-user@build-host` 抹除 GitHub Runner 痕迹，移除 `-dirty` / `+` 后缀；支持留空对齐官方 `6.1.xxx-android14-11-g<sha>`，或填写 `custom_suffix` 自定义后缀（可再配合 SUSFS `Spoof uname` 伪装）
+- **配套调优模块**（`shiba-zram-bbr-module.zip`）：开机无损切换 ZRAM 为 `lz4`（可在 `/data/adb/shiba-tuning.conf` 中改为 `zstd`）并兜底确保 BBR + FQ 生效
 
 ## KMI 安全约束（为何未开启 `NF_TABLES` 与 `lz4kd`）
 
@@ -26,8 +26,8 @@
    - `sukisu_branch`: `builtin-new`
    - `enable_susfs` / `enable_bbg` / `enable_rekernel` / `enable_bbr`: `true`
    - `enable_kpm`: `false`（实测 `patch_linux` 在 Pixel 8 pKVM + kCFI 下会触发 `APC Watchdog Early`，默认关闭以确保稳定开机）
-   - `lto_mode`: `none`（对齐 Pixel 8 原厂 `android14-6.1` GKI 的 `CONFIG_LTO_NONE=y`，避免破坏预编译模块 ABI）
-   - `dry_run`: 可先勾 `true` 快速验证补丁与 `.config`（约 3–5 分钟），确认无误再正式编译（有 `ccache` 时约 5–10 分钟）。
+   - `custom_suffix`: 可选自定义后缀（追加在 `-android14-11-` 后，如填 `Shiba` 得到 `6.1.182-android14-11-Shiba`；留空则保持官方 `-g<sha>`，LTO 固定为对齐原厂的 `CONFIG_LTO_NONE=y`）
+   - `dry_run`: 可先勾 `true` 快速验证补丁与 `.config`（约 1–2 分钟），确认无误再正式编译（热 `ccache` + 精简清理约 5–8 分钟）。
 3. 编译完成后产物会上传至 **Artifacts** 及 **Releases**：
    - `boot-shiba-*.img`：Pixel 8 Header v4 内核镜像（LZ4-legacy 压缩），可直接 Fastboot 刷入
    - `AnyKernel3-shiba-*.zip`：适用于 Kernel Flasher / Horizon Kernel Flasher

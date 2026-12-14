@@ -24,7 +24,16 @@ chmod +x "$CFG_TOOL"
 
 UPSTREAM_SHA="$(cat "$WORK_DIR/upstream_sha.txt")"
 KMI_GEN="$(cat "$WORK_DIR/kmi_gen.txt")"
-LOCALVER="-android14-${KMI_GEN}-g${UPSTREAM_SHA}"
+CUSTOM_SUFFIX="$(printf '%s' "${CUSTOM_SUFFIX:-}" | sed 's/^[[:space:]]*//; s/[[:space:]]*$//; s/^-//')"
+if [ -n "$CUSTOM_SUFFIX" ]; then
+  if ! printf '%s' "$CUSTOM_SUFFIX" | grep -Eq '^[A-Za-z0-9._+-]+$'; then
+    echo "[ERROR] Invalid CUSTOM_SUFFIX '$CUSTOM_SUFFIX' (allowed: A-Z, a-z, 0-9, ., _, +, -)" >&2
+    exit 1
+  fi
+  LOCALVER="-android14-${KMI_GEN}-${CUSTOM_SUFFIX}"
+else
+  LOCALVER="-android14-${KMI_GEN}-g${UPSTREAM_SHA}"
+fi
 
 log "Updating $DEFCONFIG (LOCALVERSION=${LOCALVER})"
 
@@ -89,14 +98,16 @@ if [ "$ENABLE_REKERNEL" = "true" ]; then
   "$CFG_TOOL" --file "$DEFCONFIG" --disable REKERNEL_NETWORK
 fi
 
-# TCP BBR + FQ (preserves KMI; intentionally does NOT enable NF_TABLES)
+# TCP BBR + FQ default qdisc (preserves KMI; intentionally does NOT enable NF_TABLES)
 if [ "$ENABLE_BBR" = "true" ]; then
   "$CFG_TOOL" --file "$DEFCONFIG" --enable TCP_CONG_ADVANCED
   "$CFG_TOOL" --file "$DEFCONFIG" --enable TCP_CONG_BBR
   "$CFG_TOOL" --file "$DEFCONFIG" --enable DEFAULT_BBR
   "$CFG_TOOL" --file "$DEFCONFIG" --set-str DEFAULT_TCP_CONG "bbr"
   "$CFG_TOOL" --file "$DEFCONFIG" --enable NET_SCH_FQ
+  "$CFG_TOOL" --file "$DEFCONFIG" --enable NET_SCH_DEFAULT
   "$CFG_TOOL" --file "$DEFCONFIG" --enable DEFAULT_FQ
+  "$CFG_TOOL" --file "$DEFCONFIG" --set-str DEFAULT_NET_SCH "fq"
 fi
 
 # LTO mode
@@ -129,7 +140,7 @@ make \
   gki_defconfig
 
 log "Effective configuration check"
-grep -E '^(CONFIG_LOCALVERSION|CONFIG_KSU|CONFIG_KPM|CONFIG_BBG|CONFIG_LSM=|CONFIG_REKERNEL|CONFIG_TCP_CONG_BBR|CONFIG_DEFAULT_TCP_CONG|CONFIG_NET_SCH_FQ|CONFIG_ZRAM=|CONFIG_CRYPTO_LZ4=|CONFIG_CRYPTO_ZSTD=|CONFIG_NETFILTER_XT_TARGET_TPROXY=|CONFIG_NF_TABLES|CONFIG_MODVERSIONS=|CONFIG_MODULE_SIG|CONFIG_LTO|CONFIG_CFI_CLANG)' \
+grep -E '^(CONFIG_LOCALVERSION|CONFIG_KSU|CONFIG_KPM|CONFIG_BBG|CONFIG_LSM=|CONFIG_REKERNEL|CONFIG_TCP_CONG_BBR|CONFIG_DEFAULT_TCP_CONG|CONFIG_NET_SCH_FQ|CONFIG_NET_SCH_DEFAULT|CONFIG_DEFAULT_FQ|CONFIG_DEFAULT_NET_SCH|CONFIG_ZRAM=|CONFIG_CRYPTO_LZ4=|CONFIG_CRYPTO_ZSTD=|CONFIG_NETFILTER_XT_TARGET_TPROXY=|CONFIG_NF_TABLES|CONFIG_MODVERSIONS=|CONFIG_MODULE_SIG|CONFIG_LTO|CONFIG_CFI_CLANG)' \
   "$OUT_DIR/.config" | sort
 
 # Guardrail: verify we did not accidentally enable NF_TABLES or alter CONFIG_ZRAM=m
@@ -143,5 +154,9 @@ if ! grep -q '^CONFIG_ZRAM=m' "$OUT_DIR/.config"; then
 fi
 
 KREL="$(make -s O="$OUT_DIR" ARCH=arm64 LLVM=1 LLVM_IAS=1 LOCALVERSION="" kernelrelease)"
+if [ "${#KREL}" -gt 64 ]; then
+  echo "[ERROR] kernelrelease exceeds 64-byte UTS limit: $KREL (${#KREL} chars)" >&2
+  exit 1
+fi
 printf '%s\n' "$KREL" > "$WORK_DIR/kernel_release.txt"
 echo "Resolved kernelrelease: $KREL"
