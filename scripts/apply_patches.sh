@@ -120,6 +120,17 @@ if [ "$ENABLE_REKERNEL" = "true" ]; then
     sed -i '/#include <linux\/freezer.h>/a #include <linux/sched/jobctl.h>' \
       "$KERNEL_DIR/drivers/rekernel/rekernel.h"
   fi
+
+  # Fix Clang -Werror,-Wformat / -Wformat-extra-args in upstream rekernel.c
+  if [ -f "$KERNEL_DIR/drivers/rekernel/rekernel.c" ]; then
+    sed -i \
+      -e 's/static const char\* rpc_type\[\]/static const char* __maybe_unused rpc_type[]/' \
+      -e 's/seq_printf(m, "%d\\n", netlink_unit);/seq_printf(m, "%lu\\n", netlink_unit);/' \
+      -e 's/NETLINK UNIT: %d\\n", netlink_unit);/NETLINK UNIT: %lu\\n", netlink_unit);/' \
+      -e 's/sprintf(buff, "%d", netlink_unit);/sprintf(buff, "%lu", netlink_unit);/' \
+      -e 's/dst_pid, task_uid(dst)\.val, rpc_type\[type\], -1);/dst_pid, task_uid(dst).val);/' \
+      "$KERNEL_DIR/drivers/rekernel/rekernel.c"
+  fi
 else
   printf 'disabled\n' > "$WORK_DIR/rekernel_version.txt"
 fi
