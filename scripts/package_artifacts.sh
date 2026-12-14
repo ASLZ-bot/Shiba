@@ -47,8 +47,18 @@ rm -rf "$MKBOOTIMG_DIR" "$AVB_DIR"
 git clone --depth=1 https://android.googlesource.com/platform/system/tools/mkbootimg "$MKBOOTIMG_DIR"
 git clone --depth=1 https://android.googlesource.com/platform/external/avb "$AVB_DIR"
 
-AVB_KEY="$WORK_DIR/avb_boot_rsa2048.pem"
-openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:2048 -out "$AVB_KEY"
+# Load Pixel 8 AVB metadata (os_version, security_patch, fingerprint)
+AVB_OS_VERSION="${AVB_OS_VERSION:-17}"
+AVB_SECURITY_PATCH="${AVB_SECURITY_PATCH:-2026-12-05}"
+AVB_FINGERPRINT="${AVB_FINGERPRINT:-google/shiba/shiba:17/CP4A.261205.008.B2/16937301:user/release-keys}"
+if [ -f "$REPO_ROOT/config/avb.env" ]; then
+  # shellcheck disable=SC1091
+  . "$REPO_ROOT/config/avb.env"
+fi
+AVB_ROLLBACK_INDEX="$(date -u -d "$AVB_SECURITY_PATCH" +%s)"
+
+AVB_KEY="$WORK_DIR/avb_boot_rsa4096.pem"
+openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:4096 -out "$AVB_KEY"
 
 build_shiba_boot_img() {
   local raw_image=$1
@@ -70,8 +80,12 @@ build_shiba_boot_img() {
     --partition_name boot \
     --partition_size $((64 * 1024 * 1024)) \
     --image "$out_boot" \
-    --algorithm SHA256_RSA2048 \
-    --key "$AVB_KEY"
+    --algorithm SHA256_RSA4096 \
+    --key "$AVB_KEY" \
+    --rollback_index "$AVB_ROLLBACK_INDEX" \
+    --prop "com.android.build.boot.os_version:${AVB_OS_VERSION}" \
+    --prop "com.android.build.boot.fingerprint:${AVB_FINGERPRINT}" \
+    --prop "com.android.build.boot.security_patch:${AVB_SECURITY_PATCH}"
 
   ls -lh "$out_lz4" "$out_boot"
 }

@@ -19,13 +19,15 @@
 
 ## 触发构建
 
-1. 打开仓库的 **Actions** -> **Build Pixel 8 (shiba) GKI Kernel** -> **Run workflow**。
-2. 默认参数已针对 Pixel 8 Android 17（`CP4A` / `android14-6.1` KMI 11）预填完毕：
+1. 每次月度系统更新后，先核对 [config/avb.env](config/avb.env) 中的 `AVB_OS_VERSION`、`AVB_SECURITY_PATCH`、`AVB_FINGERPRINT` 与手机当前固件一致（Pixel 8 Android 17 KeyMint 会校验 AVB 补丁日期与回滚索引）。
+2. 打开仓库的 **Actions** -> **Build Pixel 8 (shiba) GKI Kernel** -> **Run workflow**。
+3. 默认参数已针对 Pixel 8 Android 17（`CP4A` / `android14-6.1` KMI 11）验证通过：
    - `kernel_branch`: `android14-6.1-2026-12`
    - `sukisu_branch`: `builtin-new`
-   - `enable_susfs` / `enable_kpm` / `enable_bbg` / `enable_rekernel` / `enable_bbr`: `true`
+   - `enable_susfs` / `enable_bbg` / `enable_rekernel` / `enable_bbr`: `true`
+   - `enable_kpm`: `false`（实测 `patch_linux` 在 Pixel 8 pKVM + kCFI 下会触发 `APC Watchdog Early`，默认关闭以确保稳定开机）
    - `lto_mode`: `none`（对齐 Pixel 8 原厂 `android14-6.1` GKI 的 `CONFIG_LTO_NONE=y`，避免破坏预编译模块 ABI）
-   - `dry_run`: 可先勾 `true` 快速验证补丁与 `.config`（约 3–5 分钟），确认无误再正式编译（约 15–25 分钟）。
+   - `dry_run`: 可先勾 `true` 快速验证补丁与 `.config`（约 3–5 分钟），确认无误再正式编译（有 `ccache` 时约 5–10 分钟）。
 3. 编译完成后产物会上传至 **Artifacts** 及 **Releases**：
    - `boot-shiba-*.img`：Pixel 8 Header v4 内核镜像（LZ4-legacy 压缩），可直接 Fastboot 刷入
    - `AnyKernel3-shiba-*.zip`：适用于 Kernel Flasher / Horizon Kernel Flasher

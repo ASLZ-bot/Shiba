@@ -22,9 +22,9 @@ on:
         default: true
         type: boolean
       enable_kpm:
-        description: "Enable SukiSU KPM (CONFIG_KPM=y + patch_linux)"
+        description: "Enable SukiSU KPM (patch_linux may trigger APC Watchdog on Pixel 8 pKVM/kCFI)"
         required: true
-        default: true
+        default: false
         type: boolean
       enable_bbg:
         description: "Enable Baseband-guard LSM (vc-teahouse/Baseband-guard)"
