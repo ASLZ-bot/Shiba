@@ -1,0 +1,216 @@
+name: Build Pixel 8 (shiba) GKI Kernel
+
+on:
+  workflow_dispatch:
+    inputs:
+      kernel_branch:
+        description: "AOSP kernel/common branch (android14-6.1 KMI 11)"
+        required: true
+        default: "android14-6.1-2026-12"
+        type: string
+      sukisu_branch:
+        description: "SukiSU-Nova branch (builtin-new supports SUSFS v2.4.0 inline hooks)"
+        required: true
+        default: "builtin-new"
+        type: choice
+        options:
+          - builtin-new
+          - builtin
+      enable_susfs:
+        description: "Enable SUSFS (gki-android14-6.1)"
+        required: true
+        default: true
+        type: boolean
+      enable_kpm:
+        description: "Enable SukiSU KPM (CONFIG_KPM=y + patch_linux)"
+        required: true
+        default: true
+        type: boolean
+      enable_bbg:
+        description: "Enable Baseband-guard LSM (vc-teahouse/Baseband-guard)"
+        required: true
+        default: true
+        type: boolean
+      enable_rekernel:
+        description: "Enable Re-Kernel (tombstone/freezer companion)"
+        required: true
+        default: true
+        type: boolean
+      enable_bbr:
+        description: "Enable TCP BBR congestion control (with FQ)"
+        required: true
+        default: true
+        type: boolean
+      lto_mode:
+        description: "Clang LTO mode (thin = recommended GKI default, none = faster build)"
+        required: true
+        default: "thin"
+        type: choice
+        options:
+          - thin
+          - none
+      dry_run:
+        description: "Dry run only (apply patches + verify .config, skip full compile)"
+        required: false
+        default: false
+        type: boolean
+      publish_release:
+        description: "Publish build artifacts as a GitHub Release"
+        required: false
+        default: true
+        type: boolean
+
+concurrency:
+  group: build-shiba-gki-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    name: Pixel 8 GKI (${{ inputs.kernel_branch }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+
+    env:
+      WORK_DIR: ${{ github.workspace }}/work
+      KERNEL_DIR: ${{ github.workspace }}/work/common
+      OUT_DIR: ${{ github.workspace }}/work/out
+      DIST_DIR: ${{ github.workspace }}/dist
+      CLANG_DIR: ${{ github.workspace }}/work/clang
+      CLANG_VERSION: r487747c
+      CLANG_BRANCH: main-kernel-build-2023
+      KERNEL_BRANCH: ${{ inputs.kernel_branch }}
+      SUKISU_BRANCH: ${{ inputs.sukisu_branch }}
+      ENABLE_SUSFS: ${{ inputs.enable_susfs }}
+      ENABLE_KPM: ${{ inputs.enable_kpm }}
+      ENABLE_BBG: ${{ inputs.enable_bbg }}
+      ENABLE_REKERNEL: ${{ inputs.enable_rekernel }}
+      ENABLE_BBR: ${{ inputs.enable_bbr }}
+      LTO_MODE: ${{ inputs.lto_mode }}
+      DRY_RUN: ${{ inputs.dry_run }}
+      CCACHE_DIR: ${{ github.workspace }}/.ccache
+      CCACHE_SLOPPINESS: time_macros
+      CCACHE_NOHASHDIR: "true"
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Free disk space
+        if: env.DRY_RUN != 'true'
+        uses: jlumbroso/free-disk-space@v1.3.1
+        with:
+          tool-cache: true
+          android: true
+          dotnet: true
+          haskell: true
+          large-packages: true
+          docker-images: true
+          swap-storage: false
+
+      - name: Configure swap space
+        if: env.DRY_RUN != 'true'
+        run: |
+          total_swap_mb=$(free -m | awk '/^Swap:/ {print $2}')
+          if [ "${total_swap_mb:-0}" -lt 8192 ]; then
+            sudo fallocate -l 8G /mnt/build-swap
+            sudo chmod 600 /mnt/build-swap
+            sudo mkswap /mnt/build-swap
+            sudo swapon /mnt/build-swap
+          fi
+          free -h
+
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends \
+            bc bison build-essential ccache cpio curl device-tree-compiler flex \
+            gawk git libelf-dev libssl-dev lz4 make patch python3 rsync unzip zip zstd
+          mkdir -p "$WORK_DIR" "$DIST_DIR"
+
+      - name: Cache AOSP Clang toolchain
+        uses: actions/cache@v4
+        with:
+          path: ${{ env.CLANG_DIR }}
+          key: aosp-clang-${{ env.CLANG_BRANCH }}-${{ env.CLANG_VERSION }}
+
+      - name: Download AOSP Clang toolchain
+        run: |
+          if [ ! -x "$CLANG_DIR/bin/clang" ]; then
+            mkdir -p "$CLANG_DIR"
+            echo "Downloading AOSP clang-${CLANG_VERSION}..."
+            curl -fL "https://android.googlesource.com/platform/prebuilts/clang/host/linux-x86/+archive/refs/heads/${CLANG_BRANCH}/clang-${CLANG_VERSION}.tar.gz" \
+              -o "$WORK_DIR/clang.tar.gz"
+            tar -xzf "$WORK_DIR/clang.tar.gz" -C "$CLANG_DIR"
+            rm -f "$WORK_DIR/clang.tar.gz"
+          fi
+          "$CLANG_DIR/bin/clang" --version | head -n 2
+
+      - name: Fetch AOSP kernel/common (${{ env.KERNEL_BRANCH }})
+        run: |
+          git clone --depth=1 --branch "$KERNEL_BRANCH" \
+            https://android.googlesource.com/kernel/common.git "$KERNEL_DIR"
+          git -C "$KERNEL_DIR" log -1 --oneline
+
+      - name: Apply SukiSU Nova, SUSFS, BBG, and Re-Kernel patches
+        run: bash scripts/apply_patches.sh
+
+      - name: Configure gki_defconfig and verify options
+        run: bash scripts/configure_defconfig.sh
+
+      - name: Cache ccache
+        if: env.DRY_RUN != 'true'
+        uses: actions/cache@v4
+        with:
+          path: ${{ env.CCACHE_DIR }}
+          key: ccache-shiba-${{ env.KERNEL_BRANCH }}-${{ env.LTO_MODE }}-${{ github.run_id }}
+          restore-keys: |
+            ccache-shiba-${{ env.KERNEL_BRANCH }}-${{ env.LTO_MODE }}-
+            ccache-shiba-${{ env.KERNEL_BRANCH }}-
+
+      - name: Build GKI kernel Image
+        if: env.DRY_RUN != 'true'
+        run: |
+          export PATH="$CLANG_DIR/bin:$PATH"
+          cd "$KERNEL_DIR"
+          make -j"$(nproc)" \
+            O="$OUT_DIR" \
+            ARCH=arm64 \
+            LLVM=1 \
+            LLVM_IAS=1 \
+            CC="ccache clang" \
+            CROSS_COMPILE=aarch64-linux-gnu- \
+            KCFLAGS="-D__ANDROID_COMMON_KERNEL__" \
+            Image
+          ls -lh "$OUT_DIR/arch/arm64/boot/Image"
+          ccache -s || true
+
+      - name: Package boot.img, AnyKernel3, and tuning module
+        if: env.DRY_RUN != 'true'
+        id: pkg
+        run: bash scripts/package_artifacts.sh
+
+      - name: Upload build artifacts
+        if: env.DRY_RUN != 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: shiba-gki-${{ steps.pkg.outputs.release_tag }}
+          path: ${{ env.DIST_DIR }}/*
+          retention-days: 30
+
+      - name: Publish GitHub Release
+        if: env.DRY_RUN != 'true' && inputs.publish_release == true
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.pkg.outputs.release_tag }}
+          name: "Pixel 8 (shiba) GKI ${{ steps.pkg.outputs.kernel_release }}"
+          body_path: ${{ env.DIST_DIR }}/RELEASE_NOTES.md
+          files: |
+            ${{ env.DIST_DIR }}/*.img
+            ${{ env.DIST_DIR }}/*.zip
+            ${{ env.DIST_DIR }}/Image
+            ${{ env.DIST_DIR }}/Image.lz4
+            ${{ env.DIST_DIR }}/SHA256SUMS.txt
+            ${{ env.DIST_DIR }}/build-info.txt

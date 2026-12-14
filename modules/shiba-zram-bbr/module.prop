@@ -1,0 +1,6 @@
+id=shiba-zram-bbr
+name=Pixel 8 (shiba) ZRAM LZ4 & BBR Tuning
+version=v1.0.0
+versionCode=100
+author=Shiba-GKI
+description=Switches ZRAM to lz4 (configurable to zstd) and ensures TCP BBR + FQ on boot.

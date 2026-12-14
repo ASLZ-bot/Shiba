@@ -1,0 +1,11 @@
+# Build artifacts & local scratch
+out/
+dist/
+work/
+*.img
+*.zip
+*.tar.gz
+*.patch.orig
+*.rej
+.DS_Store
+Thumbs.db
