@@ -127,10 +127,7 @@ fi
 # ------------------------------------------------------------------------------
 # 5. Clean version string (no -dirty / + suffix; match official GKI format)
 # ------------------------------------------------------------------------------
-log "Cleaning scripts/setlocalversion to prevent -dirty/+ suffixes"
-if [ -f "$KERNEL_DIR/scripts/setlocalversion" ]; then
-  sed -i 's/echo "-dirty"/true/g; s/printf "%s" -dirty/true/g; s/res="${res}+"/true/g' \
-    "$KERNEL_DIR/scripts/setlocalversion"
-fi
+log "Creating empty .scmversion to prevent -dirty/+ suffixes"
+: > "$KERNEL_DIR/.scmversion"
 
 log "All patches applied successfully."

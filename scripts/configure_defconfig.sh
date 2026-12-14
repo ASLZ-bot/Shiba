@@ -138,6 +138,6 @@ if ! grep -q '^CONFIG_ZRAM=m' "$OUT_DIR/.config"; then
   exit 1
 fi
 
-KREL="$(make -s O="$OUT_DIR" ARCH=arm64 LLVM=1 LLVM_IAS=1 kernelrelease)"
+KREL="$(make -s O="$OUT_DIR" ARCH=arm64 LLVM=1 LLVM_IAS=1 LOCALVERSION="" kernelrelease)"
 printf '%s\n' "$KREL" > "$WORK_DIR/kernel_release.txt"
 echo "Resolved kernelrelease: $KREL"
