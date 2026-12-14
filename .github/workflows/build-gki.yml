@@ -161,9 +161,9 @@ jobs:
       - name: Configure gki_defconfig and verify options
         run: bash scripts/configure_defconfig.sh
 
-      - name: Cache ccache
+      - name: Restore ccache
         if: env.DRY_RUN != 'true'
-        uses: actions/cache@v4
+        uses: actions/cache/restore@v4
         with:
           path: ${{ env.CCACHE_DIR }}
           key: ccache-shiba-${{ env.KERNEL_BRANCH }}-${{ env.LTO_MODE }}-${{ github.run_id }}
@@ -188,6 +188,13 @@ jobs:
             Image
           ls -lh "$OUT_DIR/arch/arm64/boot/Image"
           ccache -s || true
+
+      - name: Save ccache
+        if: env.DRY_RUN != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: ${{ env.CCACHE_DIR }}
+          key: ccache-shiba-${{ env.KERNEL_BRANCH }}-${{ env.LTO_MODE }}-${{ github.run_id }}
 
       - name: Package boot.img, AnyKernel3, and tuning module
         if: env.DRY_RUN != 'true'

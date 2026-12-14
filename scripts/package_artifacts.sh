@@ -103,9 +103,7 @@ rm -rf "$AK3_DIR"
 cp -r "$SUKISU_PATCH_DIR/AnyKernel3" "$AK3_DIR"
 cp -f "$DIST_DIR/Image.lz4" "$AK3_DIR/Image.lz4"
 
-sed -i "s|^kernel\.string=.*|kernel.string=Pixel 8 (shiba) GKI ${KREL} | SukiSU Nova + SUSFS|" "$AK3_DIR/anykernel.sh"
-# Tensor Pixels expose init_boot_a under /dev/block/by-name/init_boot_a as well
-sed -i 's|/dev/block/bootdevice/by-name/init_boot_a|/dev/block/by-name/init_boot_a|g' "$AK3_DIR/anykernel.sh"
+sed -i "s#^kernel\.string=.*#kernel.string=Pixel 8 (shiba) GKI ${KREL} - SukiSU Nova + SUSFS#" "$AK3_DIR/anykernel.sh"
 
 AK3_ZIP="$DIST_DIR/AnyKernel3-shiba-${KREL%%-g*}.zip"
 (
@@ -172,8 +170,9 @@ EOF
 
 (
   cd "$DIST_DIR"
-  sha256sum "$(basename "$BOOT_IMG")" "$(basename "$AK3_ZIP")" Image Image.lz4 \
-    $( [ -f shiba-zram-bbr-module.zip ] && echo shiba-zram-bbr-module.zip ) > SHA256SUMS.txt
+  SUM_FILES=("$(basename "$BOOT_IMG")" "$(basename "$AK3_ZIP")" Image Image.lz4)
+  [ -f shiba-zram-bbr-module.zip ] && SUM_FILES+=(shiba-zram-bbr-module.zip)
+  sha256sum "${SUM_FILES[@]}" > SHA256SUMS.txt
 )
 
 if [ -n "${GITHUB_OUTPUT:-}" ]; then
