@@ -12,7 +12,7 @@ ENABLE_SUSFS="${ENABLE_SUSFS:-true}"
 ENABLE_BBG="${ENABLE_BBG:-true}"
 ENABLE_REKERNEL="${ENABLE_REKERNEL:-true}"
 ENABLE_BBR="${ENABLE_BBR:-true}"
-LTO_MODE="${LTO_MODE:-thin}"
+LTO_MODE="${LTO_MODE:-none}"
 
 log() { printf '\n==> %s\n' "$*"; }
 die() { printf '[ERROR] %s\n' "$*" >&2; exit 1; }
@@ -37,7 +37,55 @@ rm -rf "$SUKISU_PATCH_DIR"
 git clone --depth=1 https://github.com/SukiSU-Nova/SukiSU_patch.git "$SUKISU_PATCH_DIR"
 
 # ------------------------------------------------------------------------------
-# 2. Apply KPM (patch_linux) to uncompressed Image BEFORE lz4 compression
+# 2. Prepare AOSP mkbootimg + avbtool + ephemeral RSA2048 AVB signing key
+#    Matches Pixel 8 stock boot.img: Header v4, 4096 page size, 64 MiB AVB footer
+# ------------------------------------------------------------------------------
+log "Preparing AOSP mkbootimg and avbtool"
+MKBOOTIMG_DIR="$WORK_DIR/mkbootimg"
+AVB_DIR="$WORK_DIR/avb"
+rm -rf "$MKBOOTIMG_DIR" "$AVB_DIR"
+git clone --depth=1 https://android.googlesource.com/platform/system/tools/mkbootimg "$MKBOOTIMG_DIR"
+git clone --depth=1 https://android.googlesource.com/platform/external/avb "$AVB_DIR"
+
+AVB_KEY="$WORK_DIR/avb_boot_rsa2048.pem"
+openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:2048 -out "$AVB_KEY"
+
+build_shiba_boot_img() {
+  local raw_image=$1
+  local out_lz4=$2
+  local out_boot=$3
+
+  lz4 -f -l -12 --favor-decSpeed "$raw_image" "$out_lz4"
+  local magic
+  magic="$(od -An -tx1 -N4 "$out_lz4" | tr -d ' \n')"
+  [ "$magic" = "02214c18" ] || die "Unexpected LZ4-legacy magic: $magic (expected 02214c18)"
+
+  python3 "$MKBOOTIMG_DIR/mkbootimg.py" \
+    --kernel "$out_lz4" \
+    --header_version 4 \
+    --pagesize 4096 \
+    -o "$out_boot"
+
+  python3 "$AVB_DIR/avbtool.py" add_hash_footer \
+    --partition_name boot \
+    --partition_size $((64 * 1024 * 1024)) \
+    --image "$out_boot" \
+    --algorithm SHA256_RSA2048 \
+    --key "$AVB_KEY"
+
+  ls -lh "$out_lz4" "$out_boot"
+}
+
+# Preserve a clean pre-KPM boot image for A/B boot verification on kCFI devices
+NOKPM_BOOT_IMG=""
+if [ "$ENABLE_KPM" = "true" ]; then
+  log "Building pre-KPM fallback boot image (for kCFI A/B diagnostics)"
+  NOKPM_BOOT_IMG="$DIST_DIR/boot-shiba-${KREL%%-g*}-nokpm.img"
+  build_shiba_boot_img "$IMAGE_PATH" "$WORK_DIR/Image.nokpm.lz4" "$NOKPM_BOOT_IMG"
+fi
+
+# ------------------------------------------------------------------------------
+# 3. Apply KPM (patch_linux) to uncompressed Image BEFORE lz4 compression
 # ------------------------------------------------------------------------------
 if [ "$ENABLE_KPM" = "true" ]; then
   log "Applying KPM (patch_linux) to uncompressed Image"
@@ -65,34 +113,12 @@ if [ "$ENABLE_KPM" = "true" ]; then
 fi
 
 # ------------------------------------------------------------------------------
-# 3. Compress Image to LZ4-legacy (magic 02 21 4C 18, matching Pixel 8 boot.img)
+# 4. Compress final Image to LZ4-legacy & build 64 MiB AVB-signed boot.img
 # ------------------------------------------------------------------------------
-log "Compressing Image to LZ4-legacy (Image.lz4)"
+log "Compressing final Image to LZ4-legacy and building 64 MiB boot.img"
 cp -f "$IMAGE_PATH" "$DIST_DIR/Image"
-lz4 -l -12 --favor-decSpeed "$DIST_DIR/Image" "$DIST_DIR/Image.lz4"
-ls -lh "$DIST_DIR/Image" "$DIST_DIR/Image.lz4"
-
-# Verify LZ4-legacy magic header (02 21 4c 18)
-MAGIC="$(od -An -tx1 -N4 "$DIST_DIR/Image.lz4" | tr -d ' \n')"
-[ "$MAGIC" = "02214c18" ] || die "Unexpected Image.lz4 magic: $MAGIC (expected 02214c18)"
-echo "Verified LZ4-legacy header magic: $MAGIC"
-
-# ------------------------------------------------------------------------------
-# 4. Build Pixel 8 header-v4 boot.img via AOSP mkbootimg.py
-#    Matches stock shiba boot.img: header_version=4, pagesize=4096, no ramdisk
-# ------------------------------------------------------------------------------
-log "Building flashable boot.img (header v4)"
-MKBOOTIMG_DIR="$WORK_DIR/mkbootimg"
-rm -rf "$MKBOOTIMG_DIR"
-git clone --depth=1 https://android.googlesource.com/platform/system/tools/mkbootimg "$MKBOOTIMG_DIR"
-
 BOOT_IMG="$DIST_DIR/boot-shiba-${KREL%%-g*}.img"
-python3 "$MKBOOTIMG_DIR/mkbootimg.py" \
-  --kernel "$DIST_DIR/Image.lz4" \
-  --header_version 4 \
-  --pagesize 4096 \
-  -o "$BOOT_IMG"
-ls -lh "$BOOT_IMG"
+build_shiba_boot_img "$DIST_DIR/Image" "$DIST_DIR/Image.lz4" "$BOOT_IMG"
 
 # ------------------------------------------------------------------------------
 # 5. Package AnyKernel3 zip (for Kernel Flasher / Horizon Kernel Flasher)
@@ -171,6 +197,7 @@ EOF
 (
   cd "$DIST_DIR"
   SUM_FILES=("$(basename "$BOOT_IMG")" "$(basename "$AK3_ZIP")" Image Image.lz4)
+  [ -n "$NOKPM_BOOT_IMG" ] && [ -f "$(basename "$NOKPM_BOOT_IMG")" ] && SUM_FILES+=("$(basename "$NOKPM_BOOT_IMG")")
   [ -f shiba-zram-bbr-module.zip ] && SUM_FILES+=(shiba-zram-bbr-module.zip)
   sha256sum "${SUM_FILES[@]}" > SHA256SUMS.txt
 )

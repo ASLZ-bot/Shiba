@@ -11,7 +11,7 @@ ENABLE_KPM="${ENABLE_KPM:-true}"
 ENABLE_BBG="${ENABLE_BBG:-true}"
 ENABLE_REKERNEL="${ENABLE_REKERNEL:-true}"
 ENABLE_BBR="${ENABLE_BBR:-true}"
-LTO_MODE="${LTO_MODE:-thin}"
+LTO_MODE="${LTO_MODE:-none}"
 
 log() { printf '\n==> %s\n' "$*"; }
 
@@ -31,6 +31,10 @@ log "Updating $DEFCONFIG (LOCALVERSION=${LOCALVER})"
 # Keep authentic GKI release naming and prevent auto -dirty/+ suffix
 "$CFG_TOOL" --file "$DEFCONFIG" --set-str LOCALVERSION "$LOCALVER"
 "$CFG_TOOL" --file "$DEFCONFIG" --disable LOCALVERSION_AUTO
+
+# Allow reusing stock system_dlkm GKI modules (signed with Google's build key)
+# without triggering -EACCES on protected exports, while keeping struct module ABI intact.
+"$CFG_TOOL" --file "$DEFCONFIG" --disable MODULE_SIG_PROTECT
 
 # Base mount/filesystem options for SukiSU + SUSFS
 "$CFG_TOOL" --file "$DEFCONFIG" --enable OVERLAY_FS
@@ -125,7 +129,7 @@ make \
   gki_defconfig
 
 log "Effective configuration check"
-grep -E '^(CONFIG_LOCALVERSION|CONFIG_KSU|CONFIG_KPM|CONFIG_BBG|CONFIG_LSM=|CONFIG_REKERNEL|CONFIG_TCP_CONG_BBR|CONFIG_DEFAULT_TCP_CONG|CONFIG_NET_SCH_FQ|CONFIG_ZRAM=|CONFIG_CRYPTO_LZ4=|CONFIG_CRYPTO_ZSTD=|CONFIG_NETFILTER_XT_TARGET_TPROXY=|CONFIG_NF_TABLES|CONFIG_MODVERSIONS=|CONFIG_LTO)' \
+grep -E '^(CONFIG_LOCALVERSION|CONFIG_KSU|CONFIG_KPM|CONFIG_BBG|CONFIG_LSM=|CONFIG_REKERNEL|CONFIG_TCP_CONG_BBR|CONFIG_DEFAULT_TCP_CONG|CONFIG_NET_SCH_FQ|CONFIG_ZRAM=|CONFIG_CRYPTO_LZ4=|CONFIG_CRYPTO_ZSTD=|CONFIG_NETFILTER_XT_TARGET_TPROXY=|CONFIG_NF_TABLES|CONFIG_MODVERSIONS=|CONFIG_MODULE_SIG|CONFIG_LTO|CONFIG_CFI_CLANG)' \
   "$OUT_DIR/.config" | sort
 
 # Guardrail: verify we did not accidentally enable NF_TABLES or alter CONFIG_ZRAM=m

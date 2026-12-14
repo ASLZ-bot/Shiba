@@ -42,13 +42,13 @@ on:
         default: true
         type: boolean
       lto_mode:
-        description: "Clang LTO mode (thin = recommended GKI default, none = faster build)"
+        description: "Clang LTO mode (none = matches stock Pixel 8 GKI LTO_NONE; thin breaks prebuilt module ABI)"
         required: true
-        default: "thin"
+        default: "none"
         type: choice
         options:
-          - thin
           - none
+          - thin
       dry_run:
         description: "Dry run only (apply patches + verify .config, skip full compile)"
         required: false
@@ -127,7 +127,7 @@ jobs:
           sudo apt-get update -qq
           sudo apt-get install -y --no-install-recommends \
             bc bison build-essential ccache cpio curl device-tree-compiler dwarves flex \
-            gawk git libelf-dev libssl-dev lz4 make patch python3 rsync unzip zip zstd
+            gawk git libelf-dev libssl-dev lz4 make openssl patch python3 rsync unzip zip zstd
           pahole --version
           mkdir -p "$WORK_DIR" "$DIST_DIR"
 

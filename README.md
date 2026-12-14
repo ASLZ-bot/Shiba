@@ -24,7 +24,7 @@
    - `kernel_branch`: `android14-6.1-2026-12`
    - `sukisu_branch`: `builtin-new`
    - `enable_susfs` / `enable_kpm` / `enable_bbg` / `enable_rekernel` / `enable_bbr`: `true`
-   - `lto_mode`: `thin`
+   - `lto_mode`: `none`（对齐 Pixel 8 原厂 `android14-6.1` GKI 的 `CONFIG_LTO_NONE=y`，避免破坏预编译模块 ABI）
    - `dry_run`: 可先勾 `true` 快速验证补丁与 `.config`（约 3–5 分钟），确认无误再正式编译（约 15–25 分钟）。
 3. 编译完成后产物会上传至 **Artifacts** 及 **Releases**：
    - `boot-shiba-*.img`：Pixel 8 Header v4 内核镜像（LZ4-legacy 压缩），可直接 Fastboot 刷入
